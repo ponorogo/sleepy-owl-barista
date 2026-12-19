@@ -68,6 +68,26 @@ _DATA = (
 )
 
 
+def _jpeg_size(data):
+    """Return (width, height) from the JPEG start-of-frame marker.
+
+    A tiny stdlib marker walk: enough to prove the embedded picture
+    really is 1024x1024 before it is written, with no image library.
+    """
+    pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            raise ValueError("corrupt JPEG marker stream")
+        marker = data[pos + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # SOF0 / SOF1 / SOF2
+            height = int.from_bytes(data[pos + 5:pos + 7], "big")
+            width = int.from_bytes(data[pos + 7:pos + 9], "big")
+            return width, height
+        seg_len = int.from_bytes(data[pos + 2:pos + 4], "big")
+        pos += 2 + seg_len
+    raise ValueError("no JPEG start-of-frame marker found")
+
+
 def main():
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(out_dir, exist_ok=True)
@@ -78,6 +98,8 @@ def main():
         raise ValueError("embedded image is not a complete JPEG")
     if len(data) > 1024 * 1024:
         raise ValueError("embedded image exceeds the 1 MiB gate")
+    if _jpeg_size(data) != (1024, 1024):
+        raise ValueError("embedded image is not 1024x1024")
     # Write atomically so a partial file is never left behind.
     tmp_path = os.path.join(out_dir, ".entry.png.tmp")
     with open(tmp_path, "wb") as fh:
